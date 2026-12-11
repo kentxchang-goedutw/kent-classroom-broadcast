@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 雙擊安裝檔。以 .NET Framework 4.8（Windows 10/11 內建）撰寫，任何教室電腦都能直接執行。
+       由 build\publish.ps1 以 -p:Role=Teacher|Student -p:Payload=壓縮檔 建置兩次。 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\src\Theme\$(Role.ToLowerInvariant()).ico</ApplicationIcon>
+    <Role Condition="'$(Role)' == ''">Student</Role>
+    <DefineConstants>$(DefineConstants);$(Role.ToUpperInvariant())</DefineConstants>
+    <AssemblyName>Setup$(Role)</AssemblyName>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.ServiceProcess" />
+    <EmbeddedResource Include="$(Payload)" LogicalName="payload.zip" Condition="'$(Payload)' != ''" />
+  </ItemGroup>
+</Project>
