@@ -1,0 +1,132 @@
+<Window x:Class="ClassroomBroadcast.Teacher.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="電腦教室廣播管理系統（教師端）" Width="1360" Height="860" MinWidth="1000" MinHeight="600"
+        Style="{StaticResource MacaronWindow}" WindowStartupLocation="CenterScreen" WindowState="Maximized">
+    <Window.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}" x:Key="Tool">
+            <Setter Property="Padding" Value="14,9"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Margin" Value="3"/>
+        </Style>
+        <Style TargetType="TextBlock" x:Key="Section">
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Margin" Value="4,14,4,4"/>
+            <Setter Property="Foreground" Value="{StaticResource InkSoft}"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <!-- 工具列 -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource Apricot}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="8,6">
+            <WrapPanel>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Blue}" Content="📺 廣播 ▾" Click="Broadcast_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Pink}" Content="🔒 鎖定" Click="Lock_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Pink}" Content="🔓 解鎖" Click="Unlock_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Mint}" x:Name="MonitorButton" Content="👀 監看 ▾" Click="Monitor_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Peach}" Content="📁 派送檔案" Click="SendFile_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Peach}" Content="🌐 派送網址 ▾" Click="SendUrl_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Lavender}" Content="📝 作業 ▾" Click="Homework_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Lemon}" Content="💬 文字 ▾" Click="Text_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Lemon}" Content="⏱ 倒數計時" Click="Timer_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Pink}" Content="🚫 限制 ▾" Click="Restrict_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Gray}" Content="⏻ 電源 ▾" Click="Power_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Cream}" Content="⚙ 設定 ▾" Click="Settings_Click"/>
+            </WrapPanel>
+        </Border>
+
+        <!-- 頁尾 -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource Apricot}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="12,5">
+            <TextBlock Foreground="{StaticResource InkSoft}" FontSize="13">
+                <Run Text="Made by "/><Hyperlink NavigateUri="https://kentxchang.blogspot.tw" RequestNavigate="Link_RequestNavigate">阿剛老師</Hyperlink>
+                <Run Text="　｜　本程式採用非商業授權 PolyForm Noncommercial（"/><Hyperlink Click="License_Click">說明</Hyperlink><Run Text="）"/>
+            </TextBlock>
+        </Border>
+
+        <!-- 狀態列 -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource Cream}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="12,5">
+            <DockPanel>
+                <TextBlock x:Name="BroadcastStatus" DockPanel.Dock="Right" Foreground="{StaticResource InkSoft}"/>
+                <TextBlock x:Name="StatusText" Text="準備就緒" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+
+        <!-- 左側面板 -->
+        <Border DockPanel.Dock="Left" Width="250" Background="{StaticResource Apricot}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="10">
+                    <TextBlock Style="{StaticResource Section}" Text="電腦" Margin="4,0,4,4"/>
+                    <TextBlock x:Name="CountsText" Margin="4" TextWrapping="Wrap"/>
+
+                    <TextBlock Style="{StaticResource Section}" Text="收作業"/>
+                    <TextBlock x:Name="HomeworkText" Margin="4" TextWrapping="Wrap"/>
+
+                    <TextBlock Style="{StaticResource Section}" Text="選取"/>
+                    <TextBlock x:Name="SelectionText" Margin="4" Text="未選取：指令對全班生效"/>
+                    <WrapPanel>
+                        <Button Content="全選" Click="SelectAll_Click" Padding="10,4"/>
+                        <Button Content="取消選取" Click="SelectNone_Click" Padding="10,4"/>
+                    </WrapPanel>
+
+                    <TextBlock Style="{StaticResource Section}" Text="分組"/>
+                    <StackPanel x:Name="GroupPanel"/>
+
+                    <TextBlock Style="{StaticResource Section}" Text="座位圖"/>
+                    <WrapPanel>
+                        <ToggleButton x:Name="EditSeats" Content="✏ 編輯座位" Padding="10,4" Margin="4" Checked="EditSeats_Changed" Unchecked="EditSeats_Changed"/>
+                        <Button Content="自動排列" Click="Arrange_Click" Padding="10,4"/>
+                    </WrapPanel>
+
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!-- 座位圖 -->
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="{StaticResource Cream}">
+            <Grid x:Name="SeatArea" MinWidth="1500" MinHeight="1000" Background="Transparent" MouseLeftButtonDown="SeatArea_MouseDown">
+                <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20,14,0,0" Width="400" Height="40"
+                        Background="{StaticResource Peach}" CornerRadius="10">
+                    <TextBlock Text="講　台" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="Bold"/>
+                </Border>
+                <ItemsControl x:Name="Seats">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><Canvas/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemContainerStyle>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="Canvas.Left" Value="{Binding X}"/>
+                            <Setter Property="Canvas.Top" Value="{Binding Y}"/>
+                        </Style>
+                    </ItemsControl.ItemContainerStyle>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Width="170" Background="{Binding StateBrush}" CornerRadius="12" Padding="6" ToolTip="{Binding Tip}"
+                                    BorderBrush="#4A4A4A" Cursor="Hand"
+                                    MouseLeftButtonDown="Tile_MouseDown" MouseMove="Tile_MouseMove" MouseLeftButtonUp="Tile_MouseUp"
+                                    MouseRightButtonUp="Tile_RightClick">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderThickness" Value="1"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Selected}" Value="True"><Setter Property="BorderThickness" Value="4"/></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Badges}" FontSize="12"/>
+                                        <TextBlock Text="{Binding DisplayPc}" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <Border Background="White" CornerRadius="6" Height="90" Margin="0,4,0,2">
+                                        <Image Source="{Binding Thumb}" Stretch="Uniform"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding StudentLabel}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Note}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Grid>
+        </ScrollViewer>
+    </DockPanel>
+</Window>
