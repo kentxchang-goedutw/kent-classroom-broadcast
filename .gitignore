@@ -1,0 +1,15 @@
+# 建置輸出
+bin/
+obj/
+dist/
+
+# Visual Studio / Rider 個人設定
+.vs/
+.idea/
+*.user
+*.suo
+
+# 作業系統產生的檔案
+Thumbs.db
+desktop.ini
+.DS_Store
