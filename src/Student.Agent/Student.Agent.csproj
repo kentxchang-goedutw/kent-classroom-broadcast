@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>..\Theme\student.ico</ApplicationIcon>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>ClassroomBroadcast.Agent</RootNamespace>
+    <AssemblyName>StudentAgent</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WPF 需要在 manifest 宣告 PerMonitorV2；此警告針對 WinForms，可忽略 -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <Page Include="..\Theme\Macaron.xaml" Link="Macaron.xaml" />
+    <Compile Include="..\Theme\Ui.cs" Link="Ui.cs" />
+    <Using Include="ClassroomBroadcast.Theme" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Shared\Shared.csproj" />
+    <ProjectReference Include="..\Media\Media.csproj" />
+  </ItemGroup>
+</Project>
