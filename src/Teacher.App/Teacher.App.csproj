@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>../Theme/teacher.ico</ApplicationIcon>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>ClassroomBroadcast.Teacher</RootNamespace>
+    <AssemblyName>TeacherConsole</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <EmbeddedResource Include="..\..\LICENSE" LogicalName="LICENSE" />
+    <Page Include="..\Theme\Macaron.xaml" Link="Macaron.xaml" />
+    <Compile Include="..\Theme\Ui.cs" Link="Ui.cs" />
+    <Using Include="ClassroomBroadcast.Theme" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Shared\Shared.csproj" />
+    <ProjectReference Include="..\Media\Media.csproj" />
+  </ItemGroup>
+</Project>
