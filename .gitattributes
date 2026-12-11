@@ -1,0 +1,4 @@
+# 文字檔一律以 LF 存入版本庫，取出時依系統轉換；PowerShell 腳本保留 CRLF（Windows PowerShell 5.1 需要）
+* text=auto
+*.ps1 text eol=crlf
+*.ico binary
