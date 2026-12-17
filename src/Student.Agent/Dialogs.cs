@@ -105,7 +105,7 @@ static class PcNameWindow
 }
 
 /// <summary>
-/// 收作業：老師開始收作業時自動跳出，學生輸入座號姓名後拖曳或選擇檔案上傳。
+/// 收作業：老師開始收作業時自動跳出，學生輸入座號姓名後拖曳或選擇檔案上傳，也可用 iPad 掃 QR Code 上傳。
 /// 學生不能關閉（可最小化）；老師停止收作業時自動關閉。
 /// </summary>
 sealed class UploadWindow : Window
@@ -142,7 +142,7 @@ sealed class UploadWindow : Window
     UploadWindow(AgentCore core, HomeworkData hw)
     {
         _core = core; _hw = hw;
-        Title = "上傳作業"; Width = 460; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.CanMinimize;
+        Title = "上傳作業"; Width = 740; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.CanMinimize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         SetResourceReference(StyleProperty, "MacaronWindow");
         _seatBox.Text = _seat; _nameBox.Text = _name;
@@ -160,9 +160,9 @@ sealed class UploadWindow : Window
             },
         };
         drop.Drop += (_, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] files) _ = UploadAll(files); };
-        Content = new StackPanel
+        var left = new StackPanel
         {
-            Margin = new Thickness(16),
+            Width = 420,
             Children =
             {
                 Ui.Text("📤 老師正在收作業", 18, true),
@@ -171,6 +171,19 @@ sealed class UploadWindow : Window
                 drop, _progress, _status,
             },
         };
+        var ipad = new StackPanel
+        {
+            Width = 240, Margin = new Thickness(20, 0, 0, 0),
+            Children =
+            {
+                Ui.Text("📱 用 iPad 交作業", 18, true),
+                Ui.Text("用 iPad 相機掃描 QR Code，開啟網頁後選擇照片或檔案上傳。", 13),
+                Ui.Qr(hw.IpadUrl(core.Config.TeacherHost, core.Config.UploadToken), 228),
+                Ui.Text(Ui.IpadHint, 13, true),
+            },
+        };
+        var row = Ui.Row(left, ipad); row.Margin = new Thickness(16);
+        Content = row;
         Closing += (_, e) => { if (!_allowClose) { e.Cancel = true; WindowState = WindowState.Minimized; } };
         Loaded += (_, _) => (_seat.Length == 0 ? _seatBox : _nameBox.Text.Length == 0 ? _nameBox : (Control)_seatBox).Focus();
     }

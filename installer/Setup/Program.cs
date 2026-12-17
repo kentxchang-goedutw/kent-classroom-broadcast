@@ -32,6 +32,8 @@ static class Program
             Process.Start(tmp, "/run");
             return;
         }
+        // 老師啟用程式黑名單時，學生端服務每秒關閉一次禁止的程式；先等一下，確保移除動作開始前就會被關閉
+        if (!Product.IsTeacher) System.Threading.Thread.Sleep(2000);
         try
         {
             Cursor.Current = Cursors.WaitCursor;

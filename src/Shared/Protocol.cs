@@ -9,6 +9,7 @@ public static class Ports
     public const int Control = 47800;   // 教師端 TCP+TLS 控制通道
     public const int Http = 47801;      // 教師端 HTTPS（派送檔案、交作業）
     public const int Beacon = 47802;    // UDP 探索廣播
+    public const int Ipad = 47803;      // 教師端 HTTP（只供 iPad 掃 QR Code 交作業；自簽憑證會讓 Safari 跳出警告，所以不加密）
     public const string AgentPipe = "ClassroomBroadcast.Agent";
 }
 
@@ -35,6 +36,8 @@ public static class T
     public const string Lock = "lock", Unlock = "unlock", LockRestored = "lockRestored";
     // 監看
     public const string MonitorStart = "monitorStart", MonitorStop = "monitorStop";
+    // 遠端操作（老師在放大監看視窗中操作學生電腦；畫面沿用 DemoVideo 影格）
+    public const string ControlStart = "controlStart", ControlStop = "controlStop", ControlInput = "controlInput";
     // 派送
     public const string Download = "download", DownloadProgress = "downloadProgress", OpenUrl = "openUrl", RunProgram = "runProgram", ClearFiles = "clearFiles";
     // 文字
@@ -44,7 +47,7 @@ public static class T
     // 互動
     public const string Timer = "timer", TimerStop = "timerStop";
     // 系統
-    public const string Power = "power", NetRestrict = "netRestrict", AppBlock = "appBlock", UsbBlock = "usbBlock", Result = "result", Update = "update";
+    public const string Power = "power", NetRestrict = "netRestrict", SiteBlock = "siteBlock", AppBlock = "appBlock", UsbBlock = "usbBlock", Result = "result", Update = "update";
     // 自訂電腦名稱：PcName 雙向（老師改名 / 學生端回報）；PcNameChange 為學生端程式→服務；NamePassword 為老師下發的改名密碼雜湊
     public const string PcName = "pcName", PcNameChange = "pcNameChange", NamePassword = "namePassword";
 }
@@ -87,6 +90,10 @@ public record LockData(string Text, byte[]? Image);
 
 public record MonitorStartData(int IntervalMs, int MaxWidth, int Quality);
 
+public enum InputKind { Move, Button, Wheel, Key, ReleaseAll }
+/// <summary>遠端操作的一個輸入。X、Y 為主螢幕上的相對位置（0～1）；Code 依種類為滑鼠鍵（0 左 1 右 2 中）、滾輪量或虛擬鍵碼。</summary>
+public record InputData(InputKind Kind, double X = 0, double Y = 0, int Code = 0, bool Down = false);
+
 public record DownloadData(string Id, string FileName, long Size, string Url, bool OpenAfter);
 public record DownloadProgressData(string Id, int Percent, bool Done, string? Error);
 public record OpenUrlData(string Url);
@@ -96,13 +103,18 @@ public enum MarqueePosition { Top, Middle, Bottom }
 public record MarqueeData(string Text, int Repeat, double FontSize, string Color, MarqueePosition Position);
 public record MessageData(string Id, string From, DateTime Time, string Text);
 
-public record HomeworkData(string Id, string Title, long MaxBytes);
+public record HomeworkData(string Id, string Title, long MaxBytes)
+{
+    /// <summary>iPad 上傳網頁的網址（做成 QR Code）。</summary>
+    public string IpadUrl(string teacherHost, string token) => $"http://{teacherHost}:{Ports.Ipad}/h/{Id}/{token}";
+}
 
 public record TimerData(int Seconds, string Label);
 
 public enum PowerAction { Shutdown, Restart, Logoff }
 public record PowerData(PowerAction Action);
 public record NetRestrictData(bool Enabled, List<string> AllowHosts);
+public record SiteBlockData(List<string> Hosts);
 public record AppBlockData(List<string> Blocked);
 public record UsbBlockData(bool Blocked);
 public record ResultData(string Of, bool Ok, string? Error);

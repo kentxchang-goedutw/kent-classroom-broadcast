@@ -10,6 +10,7 @@
   <ItemGroup>
     <Using Include="System.IO" />
     <EmbeddedResource Include="..\..\LICENSE" LogicalName="LICENSE" />
+    <EmbeddedResource Include="ipad.html" LogicalName="ipad.html" />
     <Page Include="..\Theme\Macaron.xaml" Link="Macaron.xaml" />
     <Compile Include="..\Theme\Ui.cs" Link="Ui.cs" />
     <Using Include="ClassroomBroadcast.Theme" />
@@ -18,5 +19,6 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\Shared\Shared.csproj" />
     <ProjectReference Include="..\Media\Media.csproj" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
 </Project>

@@ -24,6 +24,8 @@ public sealed class AgentCore
     TimerWindow? _timer;
     readonly ScreenshotSender _screens;
     readonly DemoSender _demo;
+    volatile bool _blockControlPanel;
+    bool _demoOn, _controlOn;   // 示範與遠端操作共用同一份影像
     readonly TeacherHttp _http;
     readonly DispatcherTimer _topTimer;
 
@@ -42,6 +44,7 @@ public sealed class AgentCore
     {
         _ = Task.Run(PipeLoop);
         _ = Task.Run(HeartbeatLoop);
+        _ = Task.Run(ControlPanelLoop);
         _topTimer.Start();
     }
 
@@ -66,7 +69,8 @@ public sealed class AgentCore
                     OnFrame(f.Value);
                 }
                 _svc = null;
-                _ui.Invoke(() => _tray.SetStatus(false, Config));
+                _blockControlPanel = false;
+                _ui.Invoke(() => { _tray.SetStatus(false, Config); StopControl(); });
             }
             catch (TimeoutException) { }
             catch (Exception ex) { Log.Error("服務連線錯誤", ex); }
@@ -81,6 +85,33 @@ public sealed class AgentCore
             await Task.Delay(3000);
             try { Send(Msg.Create(T.Heartbeat, new HeartbeatData(Native.WindowTitle(Native.GetForegroundWindow()), true))); } catch { }
         }
+    }
+
+    /// <summary>
+    /// 控制台的視窗由檔案總管（explorer.exe）顯示，control.exe 啟動後就結束，無法用關閉程式的方式禁止，
+    /// 所以程式黑名單有 control.exe 時，每秒檢查並關閉位於控制台的視窗，不影響其他資料夾視窗。
+    /// </summary>
+    async Task ControlPanelLoop()
+    {
+        while (true)
+        {
+            await Task.Delay(1000);
+            if (_blockControlPanel)
+                try { CloseControlPanel(); } catch (Exception ex) { Log.Error("關閉控制台失敗", ex); }
+        }
+    }
+
+    static void CloseControlPanel()
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
+        foreach (dynamic w in shell.Windows())
+            try
+            {
+                string path = w.Document.Folder.Self.Path;
+                if (path.StartsWith("::{26EE0668-A00A-44D7-9371-BEB064C98683}", StringComparison.OrdinalIgnoreCase) ||
+                    path.StartsWith("::{21EC2020-3AEA-1069-A2DD-08002B30309D}", StringComparison.OrdinalIgnoreCase)) w.Quit();
+            }
+            catch { } // 視窗剛好關閉或不是資料夾視窗
     }
 
     void OnFrame(Frame f)
@@ -121,8 +152,14 @@ public sealed class AgentCore
 
             case T.MonitorStart: _screens.Start(m.Get<MonitorStartData>()); break;
             case T.MonitorStop: _screens.Stop(); break;
-            case T.DemoStart: _demo.Start(); break;
-            case T.DemoStop: _demo.Stop(); break;
+            case T.DemoStart: _demoOn = true; if (_controlOn) _demo.ForceKey(); else _demo.Start(); break;
+            case T.DemoStop: _demoOn = false; if (!_controlOn) _demo.Stop(); break;
+            case T.ControlStart: _controlOn = true; if (_demoOn) _demo.ForceKey(); else _demo.Start(); break;
+            case T.ControlStop: StopControl(); break;
+            case T.ControlInput: if (_controlOn) RemoteInput.Apply(m.Get<InputData>()); break;
+            case T.AppBlock:
+                _blockControlPanel = m.Get<AppBlockData>().Blocked.Any(a => Path.GetFileNameWithoutExtension(a.Trim()).Equals("control", StringComparison.OrdinalIgnoreCase));
+                break;
             case T.KeyFrameRequest: _demo.ForceKey(); break;
 
             case T.Download: _ = Download(m.Get<DownloadData>()); break;
@@ -158,6 +195,14 @@ public sealed class AgentCore
     }
 
     public event Action<ResultData>? PcNameResult;
+
+    /// <summary>結束遠端操作（老師停止，或與服務斷線）。</summary>
+    void StopControl()
+    {
+        _controlOn = false;
+        if (!_demoOn) _demo.Stop();
+        RemoteInput.ReleaseAll();
+    }
 
     // ===== 鎖定 =====
     void Lock(LockData d)

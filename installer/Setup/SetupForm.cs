@@ -46,7 +46,7 @@ sealed class SetupForm : Form
 
         if (Product.IsTeacher)
         {
-            Note("將安裝教師端程式，設定防火牆（TCP 47800、47801），並在桌面與開始功能表建立捷徑。");
+            Note("將安裝教師端程式，設定防火牆（TCP 47800、47801、47803），並在桌面與開始功能表建立捷徑。");
             Note("學生端安裝後會自動出現在座位圖上，不需要額外設定。");
             _openAfter = new CheckBox { Text = "安裝完成後開啟教師端", Checked = true, AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
             _body.Controls.Add(_openAfter);

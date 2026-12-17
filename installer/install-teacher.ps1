@@ -11,9 +11,9 @@ Get-Process TeacherConsole -ErrorAction SilentlyContinue | Stop-Process -Force
 New-Item -ItemType Directory -Force $dest | Out-Null
 Copy-Item (Join-Path $Source "*") $dest -Recurse -Force
 
-Write-Host "設定防火牆（控制埠 47800、檔案埠 47801）…"
+Write-Host "設定防火牆（控制埠 47800、檔案埠 47801、iPad 交作業 47803）…"
 Get-NetFirewallRule -DisplayName "ClassroomBroadcast Teacher*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName "ClassroomBroadcast Teacher" -Direction Inbound -Program $exe -Protocol TCP -LocalPort 47800,47801 -Action Allow -Profile Any | Out-Null
+New-NetFirewallRule -DisplayName "ClassroomBroadcast Teacher" -Direction Inbound -Program $exe -Protocol TCP -LocalPort 47800,47801,47803 -Action Allow -Profile Any | Out-Null
 
 Write-Host "建立捷徑…"
 $shell = New-Object -ComObject WScript.Shell

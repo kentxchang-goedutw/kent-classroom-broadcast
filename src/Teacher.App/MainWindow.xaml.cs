@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Title += $" v{AppVersion.Text}";
         _room = new Classroom(Dispatcher);
         Seats.ItemsSource = _room.Students;
         _room.Status += s => Dispatcher.InvokeAsync(() => SetStatus(s));
@@ -31,8 +32,10 @@ public partial class MainWindow : Window
             await _room.Start();
             UpdatePanel();
             _refresh.Start();
-            SetStatus($"準備就緒。教室代碼 {_room.Settings.RoomCode}，等待學生連線…");
+            SetStatus($"準備就緒。教室代碼 {_room.Settings.RoomCode}，等待學生連線…" +
+                (_hotkeyFailed.Count > 0 ? $"（快捷鍵 {string.Join("、", _hotkeyFailed)} 已被其他程式使用）" : ""));
         };
+        SourceInitialized += (_, _) => RegisterHotkeys();
         Closing += (_, e) =>
         {
             if (MessageBox.Show(this, "確定要關閉教師端程式嗎？\n廣播會停止；學生的鎖定會在斷線一段時間後自動解除。", "關閉", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
@@ -47,19 +50,56 @@ public partial class MainWindow : Window
     void UpdatePanel()
     {
         var st = _room.Students;
-        CountsText.Text = $"在線 {st.Count(s => s.Online)} / {st.Count} 台";
+        CountsText.Text = $"在線 {st.Count(s => s.Online)} / {st.Count} 台" +
+            (st.Count(s => s.Online && s.Version != AppVersion.Text) is > 0 and var old ? $"\n⚠ {old} 台學生端版本和教師端（v{AppVersion.Text}）不同，請更新學生端程式" : "");
         int sel = st.Count(s => s.Selected);
         SelectionText.Text = sel > 0 ? $"已選取 {sel} 台：指令只對選取的電腦生效" : "未選取：指令對全班生效";
         var hw = _room.Homework;
-        HomeworkText.Text = hw == null ? "（目前沒有收作業）" : $"📥 收作業中：{hw.Title}\n已交 {_room.SubmittedCount} 台，未交 {st.Count(s => s.Online && !s.Submitted)} 台";
+        HomeworkText.Text = hw == null ? "（目前沒有收作業）" : $"📥 收作業中：{hw.Title}\n已交 {_room.SubmittedCount} 台，未交 {st.Count(s => s.Online && !s.Submitted)} 台" +
+            (_room.IpadSubmittedCount > 0 ? $"\n另有 iPad 已交 {_room.IpadSubmittedCount} 人（未對應座位）" : "");
         var b = _room.Broadcaster;
         BroadcastStatus.Text =
             (_room.DemoStudent != null ? $"示範中：{_room.DemoStudent}　" :
              _room.Broadcasting ? $"📺 廣播中 {b.Resolution} 每秒 {b.CurrentFps}/{b.TargetFps} 張　" : "") +
-            (_room.MonitorOn ? "👀 監看中　" : "") + (_room.NetRestricted ? "🌐 限制上網　" : "") +
+            (_room.MonitorOn ? "👀 監看中　" : "") + (_room.NetRestricted ? "🌐 限制上網　" : "") + (_room.SitesBlocked ? "⛔ 網站黑名單　" : "") +
             (_room.AppsBlocked ? "🚫 程式限制　" : "") + (_room.UsbBlocked ? "💾 USB 停用" : "");
         UpdateGroups();
     }
+
+    // ===== 快捷鍵（全系統有效：老師正在操作簡報或其他程式時也能用） =====
+    readonly List<string> _hotkeyFailed = [];
+    List<(Key Key, string Name, Action Run)> _hotkeys = [];
+
+    void RegisterHotkeys()
+    {
+        _hotkeys =
+        [
+            (Key.B, "全螢幕廣播", () => StartBroadcast(BroadcastMode.FullScreen, IntPtr.Zero, "")),
+            (Key.W, "視窗廣播", () => StartBroadcast(BroadcastMode.Window, IntPtr.Zero, "")),
+            (Key.S, "停止廣播／示範", StopBroadcast),
+            (Key.L, "鎖定", () => Lock_Click(this, new())),
+            (Key.U, "解鎖", () => Unlock_Click(this, new())),
+            (Key.M, "開啟／關閉縮圖監看", () => SetMonitor(!_room.MonitorOn)),
+            (Key.D, "開啟／結束螢幕註記", ToggleAnnotate),
+        ];
+        var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        System.Windows.Interop.HwndSource.FromHwnd(h)!.AddHook((IntPtr _, int msg, IntPtr w, IntPtr _, ref bool handled) =>
+        {
+            if (msg == 0x0312 /*WM_HOTKEY*/ && (int)w >= 0 && (int)w < _hotkeys.Count) { handled = true; _hotkeys[(int)w].Run(); }
+            return IntPtr.Zero;
+        });
+        for (int i = 0; i < _hotkeys.Count; i++)
+            if (!RegisterHotKey(h, i, 0x4003 /*NOREPEAT | CONTROL | ALT*/, (uint)KeyInterop.VirtualKeyFromKey(_hotkeys[i].Key)))
+                _hotkeyFailed.Add(KeyText(_hotkeys[i].Key));
+    }
+
+    static string KeyText(Key k) => $"Ctrl+Alt+{k}";
+
+    void ShowHotkeys() => MessageBox.Show(this,
+        string.Join("\n", _hotkeys.Select(k => $"{KeyText(k.Key)}　{k.Name}{(_hotkeyFailed.Contains(KeyText(k.Key)) ? "（已被其他程式使用，無效）" : "")}")) +
+        "\n\n在其他程式（例如簡報）中也能使用。\n和按鈕相同：有選取電腦時只對選取的電腦生效，否則對全班生效。", "快捷鍵一覽");
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint modifiers, uint vk);
 
     // ===== 選取 / 分組 =====
     void SelectAll_Click(object sender, RoutedEventArgs e) { foreach (var s in _room.Students) s.Selected = true; UpdatePanel(); }
@@ -149,7 +189,9 @@ public partial class MainWindow : Window
         var s = (StudentSession)((FrameworkElement)sender).DataContext;
         var m = new ContextMenu();
         Add(m, "👀 放大監看", () => OpenMonitor(s));
-        Add(m, "🎥 學生示範（把他的畫面廣播給全班）", () => StartDemo(s), s.Online);
+        Add(m, "🖱 遠端操作（用老師的滑鼠鍵盤操作這台電腦）", () => { OpenMonitor(s); _monitorWindow!.StartControl(); }, s.Online);
+        Add(m, "🎥 學生示範：全螢幕（同學專心看，無法操作）", () => StartDemo(s, BroadcastMode.FullScreen), s.Online);
+        Add(m, "🎥 學生示範：視窗（同學可同時操作）", () => StartDemo(s, BroadcastMode.Window), s.Online);
         Add(m, "💬 傳訊息給這位學生…", () =>
         {
             var t = Dialogs.Ask(this, "傳訊息", $"要傳給 {s.Title} 的訊息：", "", multiline: true);
@@ -225,14 +267,14 @@ public partial class MainWindow : Window
     // ===== 廣播 =====
     void Broadcast_Click(object sender, RoutedEventArgs e) => ShowMenu(sender, m =>
     {
-        Add(m, $"🖥 全螢幕廣播（{_room.TargetLabel()}，學生無法操作）", () => StartBroadcast(BroadcastMode.FullScreen, IntPtr.Zero, ""));
-        Add(m, $"🪟 視窗廣播（{_room.TargetLabel()}，學生可同時操作）", () => StartBroadcast(BroadcastMode.Window, IntPtr.Zero, ""));
+        Add(m, $"🖥 全螢幕廣播（{_room.TargetLabel()}，學生無法操作）", () => StartBroadcast(BroadcastMode.FullScreen, IntPtr.Zero, "")).InputGestureText = KeyText(Key.B);
+        Add(m, $"🪟 視窗廣播（{_room.TargetLabel()}，學生可同時操作）", () => StartBroadcast(BroadcastMode.Window, IntPtr.Zero, "")).InputGestureText = KeyText(Key.W);
         Add(m, "📌 只廣播某個視窗…", () =>
         {
             var w = Dialogs.PickWindow(this);
             if (w != null) StartBroadcast(Dialogs.AskMode(this), w.Value.Handle, w.Value.Title);
         });
-        Add(m, "⏹ 停止廣播", () => { _room.StopBroadcast(); _demoWindow?.Close(); }, _room.Broadcasting);
+        Add(m, "⏹ 停止廣播", StopBroadcast, _room.Broadcasting).InputGestureText = KeyText(Key.S);
         m.Items.Add(new Separator());
         var screens = Add(m, "選擇要廣播的螢幕", () => { });
         foreach (var mon in Native.Monitors())
@@ -249,7 +291,7 @@ public partial class MainWindow : Window
         AddCheck(m, "🔊 同時廣播電腦聲音", _room.Settings.BroadcastAudio, v => { _room.Settings.BroadcastAudio = v; _room.Settings.Save(); });
         AddCheck(m, "🎤 同時廣播麥克風", _room.Settings.BroadcastMic, v => { _room.Settings.BroadcastMic = v; _room.Settings.Save(); });
         m.Items.Add(new Separator());
-        Add(m, "✏ 螢幕註記（在廣播畫面上畫線、圈選）", ToggleAnnotate);
+        Add(m, "✏ 螢幕註記（在廣播畫面上畫線、圈選）", ToggleAnnotate).InputGestureText = KeyText(Key.D);
     });
 
     void StartBroadcast(BroadcastMode mode, IntPtr window, string title)
@@ -259,10 +301,12 @@ public partial class MainWindow : Window
         SetStatus($"開始廣播給{_room.TargetLabel()}");
     }
 
-    void StartDemo(StudentSession s)
+    void StopBroadcast() { _room.StopBroadcast(); _demoWindow?.Close(); }
+
+    void StartDemo(StudentSession s, BroadcastMode mode)
     {
-        _room.StartDemo(s);
-        _demoWindow?.Close();
+        _demoWindow?.Close(); // 關閉時會停止示範，必須在開始新的示範之前
+        _room.StartDemo(s, mode);
         _demoWindow = new DemoWindow($"學生示範：{s.Title}", () => { _room.StopBroadcast(); });
         _demoWindow.Closed += (_, _) => _demoWindow = null;
         _demoWindow.Show();
@@ -295,7 +339,7 @@ public partial class MainWindow : Window
     MonitorWindow? _monitorWindow;
     void Monitor_Click(object sender, RoutedEventArgs e) => ShowMenu(sender, m =>
     {
-        AddCheck(m, "👀 開啟縮圖監看（全班）", _room.MonitorOn, v => { _room.SetMonitor(v); SetStatus(v ? "監看中：學生畫面會定時更新" : "已停止監看"); });
+        AddCheck(m, "👀 開啟縮圖監看（全班）", _room.MonitorOn, SetMonitor).InputGestureText = KeyText(Key.M);
         Add(m, $"更新間隔：每 {_room.Settings.MonitorIntervalSec} 秒（調整…）", () =>
         {
             var v = Dialogs.Ask(this, "監看設定", "縮圖更新間隔（秒，2～10）：", _room.Settings.MonitorIntervalSec.ToString());
@@ -309,11 +353,13 @@ public partial class MainWindow : Window
         Add(m, "🔁 輪播監看（自動依序放大每位學生）", () => OpenMonitor(_room.Students.FirstOrDefault(s => s.Online), rotate: true), _room.Students.Any(s => s.Online));
     });
 
+    void SetMonitor(bool on) { _room.SetMonitor(on); SetStatus(on ? "監看中：學生畫面會定時更新" : "已停止監看"); }
+
     void OpenMonitor(StudentSession? s, bool rotate = false)
     {
         if (s == null) return;
         _monitorWindow?.Close();
-        _monitorWindow = new MonitorWindow(_room, s, rotate, StartDemo) { Owner = this };
+        _monitorWindow = new MonitorWindow(_room, s, rotate, x => StartDemo(x, Dialogs.AskMode(_monitorWindow!))) { Owner = this };
         _monitorWindow.Closed += (_, _) => _monitorWindow = null;
         _monitorWindow.Show();
     }
@@ -353,6 +399,7 @@ public partial class MainWindow : Window
         else
         {
             Add(m, $"⏹ 停止收作業「{hw.Title}」", () => { _room.StopHomework(); SetStatus("已停止收作業"); });
+            Add(m, "📱 顯示 iPad 上傳 QR Code", () => new IpadQrWindow(_room) { Owner = this }.Show());
             var missing = _room.Students.Where(s => s.Online && !s.Submitted).Select(s => s.DisplayPc).ToList();
             Add(m, $"⚠ 尚未繳交：{missing.Count} 台（查看）", () => MessageBox.Show(this, string.Join("\n", missing), "尚未繳交"), missing.Count > 0);
         }
@@ -383,8 +430,9 @@ public partial class MainWindow : Window
     // ===== 限制 =====
     void Restrict_Click(object sender, RoutedEventArgs e) => ShowMenu(sender, m =>
     {
-        Add(m, "🌐 網路限制（只允許白名單網站）…", () => new RestrictWindow(_room) { Owner = this }.ShowDialog());
-        AddCheck(m, "🌐 限制上網", _room.NetRestricted, v => _room.SetNetRestrict(v));
+        Add(m, "📝 編輯網站白名單／黑名單、程式黑名單…", () => new RestrictWindow(_room) { Owner = this }.ShowDialog());
+        AddCheck(m, "🌐 限制上網（只開放白名單網站）", _room.NetRestricted, v => _room.SetNetRestrict(v));
+        AddCheck(m, "⛔ 禁止黑名單網站", _room.SitesBlocked, v => _room.SetSiteBlock(v));
         AddCheck(m, "🚫 禁止黑名單程式", _room.AppsBlocked, v => _room.SetAppBlock(v));
         AddCheck(m, "💾 停用 USB 隨身碟", _room.UsbBlocked, v => _room.SetUsb(v));
     });
@@ -414,6 +462,7 @@ public partial class MainWindow : Window
             if (!File.Exists(ClassLog.Today)) ClassLog.Add("開啟上課紀錄");
             Process.Start(new ProcessStartInfo(ClassLog.Today) { UseShellExecute = true });
         });
+        Add(m, "⌨ 快捷鍵一覽", ShowHotkeys);
         Add(m, "ℹ 關於與授權", () => new AboutWindow { Owner = this }.ShowDialog());
     });
 

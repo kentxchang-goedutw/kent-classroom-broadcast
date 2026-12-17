@@ -10,18 +10,44 @@ namespace ClassroomBroadcast.Teacher;
 public class Dialog : Window
 {
     protected readonly StackPanel Body = new() { Margin = new Thickness(18) };
+    StackPanel _page;        // Head、Label、Add 加入的位置：有分頁時是目前的分頁
+    TabControl? _tabs;
 
     public Dialog(string title, double width)
     {
+        _page = Body;
         Title = title; Width = width; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(StyleProperty, "MacaronWindow");
-        Content = new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 820 };
+        Content = new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = Math.Min(820, SystemParameters.WorkArea.Height - 50) };
     }
 
-    protected TextBlock Head(string s) { var t = Ui.Text(s, 18, true); Body.Children.Add(t); return t; }
-    protected TextBlock Label(string s) { var t = Ui.Text(s, 13, color: "InkSoft"); Body.Children.Add(t); return t; }
-    protected T Add<T>(T e) where T : UIElement { Body.Children.Add(e); return e; }
+    /// <summary>開始一個新分頁，之後加入的內容都放在這一頁；Buttons 固定在分頁下方。</summary>
+    protected TabItem Tab(string title)
+    {
+        if (_tabs == null)
+        {
+            _tabs = new TabControl();
+            Body.Children.Add(_tabs);
+            // 所有分頁使用相同高度，切換時視窗不會忽大忽小
+            Loaded += (_, _) =>
+            {
+                var pages = _tabs.Items.Cast<TabItem>().Select(t => (StackPanel)t.Content).ToList();
+                var width = pages[0].ActualWidth;
+                foreach (var p in pages) p.Measure(new Size(width, double.PositiveInfinity));
+                var height = pages.Max(p => p.DesiredSize.Height);
+                foreach (var p in pages) p.MinHeight = height;
+            };
+        }
+        _page = new StackPanel();
+        var tab = new TabItem { Header = title, Content = _page };
+        _tabs.Items.Add(tab);
+        return tab;
+    }
+
+    protected TextBlock Head(string s) { var t = Ui.Text(s, 18, true); _page.Children.Add(t); return t; }
+    protected TextBlock Label(string s) { var t = Ui.Text(s, 13, color: "InkSoft"); _page.Children.Add(t); return t; }
+    protected T Add<T>(T e) where T : UIElement { _page.Children.Add(e); return e; }
     protected StackPanel Buttons(params Button[] b) { var r = Ui.Row(b); r.HorizontalAlignment = HorizontalAlignment.Right; r.Margin = new Thickness(0, 10, 0, 0); Body.Children.Add(r); return r; }
     protected static TextBox Box(string text = "", bool multi = false) => new()
     {
@@ -275,27 +301,40 @@ public sealed class TimerSetWindow : Dialog
     }
 }
 
-/// <summary>網路白名單與程式黑名單設定。</summary>
+/// <summary>網路白名單、網站黑名單與程式黑名單設定。</summary>
 public sealed class RestrictWindow : Dialog
 {
-    public RestrictWindow(Classroom room) : base("限制設定", 560)
+    public RestrictWindow(Classroom room) : base("限制設定", 600)
     {
         var s = room.Settings;
-        Head("🌐 網路限制");
+        Tab("🌐 網站白名單");
+        Head("🌐 網路限制（白名單：只開放這些網站）");
         Label("啟用後學生只能連到教師機、校內網路與下列網站（每行一個網址或網域）。\n注意：大型網站使用多組伺服器位址，可能需要多列幾個網域。");
         var hosts = Add(Box(string.Join("\n", s.AllowHosts), multi: true));
         var netOn = Add(new CheckBox { Content = "啟用網路限制（全班）", IsChecked = room.NetRestricted });
+        var siteTab = Tab("⛔ 網站黑名單");
+        Head("⛔ 網站黑名單（只禁止這些網站，其他照常上網）");
+        Label("每行一個網址或網域（例如 youtube.com），會連同所有子網域一起封鎖。已經開啟的網頁要重新整理後才會擋住。");
+        var blocked = Add(Box(string.Join("\n", s.BlockedHosts), multi: true));
+        var siteOn = Add(new CheckBox { Content = "啟用網站黑名單（全班）", IsChecked = room.SitesBlocked });
+        Tab("🚫 程式黑名單");
         Head("🚫 程式黑名單");
-        Label("每行一個程式名稱（例如 chrome.exe、steam）。啟用後學生開啟會被立即關閉。");
+        Label("每行一個程式名稱（例如 chrome.exe、steam）。啟用後學生開啟會被立即關閉。\n預設已列入可關閉或移除學生端的程式：工作管理員、設定、控制台、移除程式、命令列、服務與登錄編輯程式。課堂需要用到命令列（cmd、PowerShell）時，請先從清單刪除。");
         var apps = Add(Box(string.Join("\n", s.BlockedApps), multi: true));
         var appOn = Add(new CheckBox { Content = "啟用程式限制（全班）", IsChecked = room.AppsBlocked });
+        Tab("💾 USB");
         Head("💾 USB 隨身碟");
         var usb = Add(new CheckBox { Content = "停用 USB 隨身碟（全班）", IsChecked = room.UsbBlocked });
-        Label("教師端關閉或斷線超過 1 分鐘，學生端會自動解除以上所有限制。");
+        Body.Children.Add(Ui.Text("「套用」會一次套用所有分頁的設定。教師端關閉或斷線超過 1 分鐘，學生端會自動解除所有限制。", 13, color: "InkSoft"));
         Buttons(Ui.Btn("套用", "Pink", (_, _) =>
         {
+            var sites = Lines(blocked.Text);
+            var bad = sites.Where(x => SafeName.Domain(x) == null).ToList();
+            if (bad.Count > 0) { siteTab.IsSelected = true; MessageBox.Show(this, "網站黑名單中有不正確的網址：\n" + string.Join("\n", bad), "限制設定"); return; }
+            s.BlockedHosts = sites.Select(x => SafeName.Domain(x)!).Distinct().ToList();
             s.AllowHosts = Lines(hosts.Text); s.BlockedApps = Lines(apps.Text); s.Save();
             room.SetNetRestrict(netOn.IsChecked == true);
+            room.SetSiteBlock(siteOn.IsChecked == true);
             room.SetAppBlock(appOn.IsChecked == true);
             if (usb.IsChecked != room.UsbBlocked) room.SetUsb(usb.IsChecked == true);
             Close();
@@ -305,15 +344,58 @@ public sealed class RestrictWindow : Dialog
     static List<string> Lines(string t) => t.Split('\n', ',').Select(x => x.Trim()).Where(x => x.Length > 0).Distinct().ToList();
 }
 
+/// <summary>收作業時投影給全班用 iPad 掃描的 QR Code（給沒有使用學生電腦的學生）。</summary>
+public sealed class IpadQrWindow : Dialog
+{
+    public IpadQrWindow(Classroom room) : base("iPad 上傳作業", 800)
+    {
+        var hw = room.Homework!;
+        Head($"📱 用 iPad 交作業：{hw.Title}");
+        var left = new StackPanel { Width = 290, Margin = new Thickness(0, 0, 20, 0) };
+        left.Children.Add(Ui.Text("用 iPad 相機掃描 QR Code，開啟網頁後輸入座號姓名、選擇照片或檔案上傳。", 18));
+        var ips = LocalAddresses();
+        var pick = new ComboBox { ItemsSource = ips, SelectedIndex = 0, Margin = new Thickness(4) };
+        if (ips.Count > 1)
+        {
+            left.Children.Add(Ui.Text("教師電腦有多個網路位址，請選擇和 iPad 同網段的那一個：", 13, color: "InkSoft"));
+            left.Children.Add(pick);
+        }
+        left.Children.Add(Ui.Text("從這裡交的作業只會記錄座號姓名，不會對應到座位圖上的電腦。停止收作業後 QR Code 就會失效。", 13, color: "InkSoft"));
+        var qr = new ContentControl();
+        void Show() => qr.Content = Ui.Qr(hw.IpadUrl((string)pick.SelectedItem, room.IpadToken), 420);
+        Show();
+        pick.SelectionChanged += (_, _) => Show();
+        Add(Ui.Row(left, new StackPanel { Width = 428, Children = { qr, Ui.Text(Ui.IpadHint, 16, true) } }));
+        Buttons(Ui.Btn("關閉", "Gray", (_, _) => Close()));
+        void Changed() { if (room.Homework != hw) Close(); }
+        room.StateChanged += Changed;
+        Closed += (_, _) => room.StateChanged -= Changed;
+    }
+
+    /// <summary>教師電腦的 IPv4 位址，有預設閘道的網卡（真正連到校內網路的）排在前面。</summary>
+    static List<string> LocalAddresses()
+    {
+        var list = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
+            .Select(n => n.GetIPProperties())
+            .OrderByDescending(p => p.GatewayAddresses.Any(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork))
+            .SelectMany(p => p.UnicastAddresses.Select(u => u.Address))
+            .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !System.Net.IPAddress.IsLoopback(a))
+            .Select(a => a.ToString()).ToList();
+        return list.Count > 0 ? list : ["127.0.0.1"];
+    }
+}
+
 /// <summary>系統設定。</summary>
 public sealed class SettingsWindow : Dialog
 {
     public SettingsWindow(Classroom room) : base("系統設定", 600)
     {
         var s = room.Settings;
-        Head("⚙ 系統設定");
+        Tab("🏫 基本");
         Label("教師名稱（顯示在學生的訊息窗）"); var name = Add(Box(s.TeacherName));
         Label("教室代碼（同一教室的學生端須設定相同代碼；變更後需重新開啟程式）"); var room1 = Add(Box(s.RoomCode));
+        Tab("🔑 連線安全");
         Label("配對金鑰（選用。空白＝不使用，區網內教室代碼相同的學生端都會自動連上；" +
               "設定後學生端也必須設定相同金鑰，可防止學生自行執行教師端來控制別人的電腦）");
         var key = new TextBox { Text = s.PairingKey, Width = 300 };
@@ -324,10 +406,12 @@ public sealed class SettingsWindow : Dialog
         var namePwd = new PasswordBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left };
         var clearPwd = new CheckBox { Content = "停用學生端改名（清除密碼）" };
         Add(Ui.Row(namePwd, clearPwd));
+        Tab("📥 作業");
         Label("作業存放資料夾"); var root = Add(Box(s.HomeworkRoot));
         Add(Ui.Btn("選擇資料夾…", "Apricot", (_, _) => Folder(root)));
         Label("作業備份位置（例如 \\\\NAS\\作業備份 或 Google 雲端硬碟資料夾，可留空）"); var backup = Add(Box(s.BackupPath));
         Add(Ui.Btn("選擇資料夾…", "Apricot", (_, _) => Folder(backup)));
+        Tab("📺 廣播與鎖定");
         Label("廣播每秒張數（1～30，預設 10）"); var fps = Add(Box(s.Fps.ToString()));
         Label("鎖定畫面文字"); var lockText = Add(Box(s.LockText));
         Label("鎖定畫面圖片（可留空）"); var lockImg = Add(Box(s.LockImagePath ?? ""));
@@ -336,7 +420,8 @@ public sealed class SettingsWindow : Dialog
             var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "圖片|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
             if (dlg.ShowDialog(this) == true) lockImg.Text = dlg.FileName;
         }));
-        Head("備份與還原設定");
+        Tab("💾 備份還原");
+        Label("匯出目前的設定與座位圖，換電腦或重灌時可以匯入。");
         Add(Ui.Row(
             Ui.Btn("匯出設定…", "Apricot", (_, _) =>
             {

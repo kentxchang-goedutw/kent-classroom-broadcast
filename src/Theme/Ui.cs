@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace ClassroomBroadcast.Theme;
 
@@ -28,6 +29,19 @@ public static class Ui
         win.SetResourceReference(FrameworkElement.StyleProperty, "MacaronWindow");
         return win;
     }
+
+    /// <summary>QR Code 圖片（白底，含四周留白）。</summary>
+    public static Image Qr(string text, double size)
+    {
+        using var data = QRCoder.QRCodeGenerator.GenerateQrCode(text, QRCoder.QRCodeGenerator.ECCLevel.M);
+        var bmp = new BitmapImage();
+        bmp.BeginInit();
+        bmp.StreamSource = new System.IO.MemoryStream(new QRCoder.PngByteQRCode(data).GetGraphic(10));
+        bmp.EndInit();
+        return new Image { Source = bmp, Width = size, Height = size, Margin = new Thickness(4) };
+    }
+
+    public const string IpadHint = "⚠ iPad 必須和教師電腦在同一個網段（連到同一個網路），才能開啟上傳網頁。";
 
     public static StackPanel Row(params UIElement[] items)
     {

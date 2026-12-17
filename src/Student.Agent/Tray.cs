@@ -4,9 +4,10 @@ using ClassroomBroadcast.Shared;
 
 namespace ClassroomBroadcast.Agent;
 
-/// <summary>系統匣圖示：顯示連線狀態，只提供「修改電腦名稱」。學生無法從這裡結束程式。</summary>
+/// <summary>系統匣圖示：顯示連線狀態與版本號，只提供「修改電腦名稱」。學生無法從這裡結束程式。</summary>
 sealed class Tray
 {
+    static readonly string Version = "v" + typeof(Tray).Assembly.GetName().Version!.ToString(3);
     readonly NotifyIcon _icon;
     readonly ToolStripMenuItem _status;
 
@@ -17,14 +18,14 @@ sealed class Tray
         menu.Items.Add(_status);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("🖥 修改電腦名稱（需老師密碼）", null, (_, _) => PcNameWindow.ShowWindow(core));
-        _icon = new NotifyIcon { Icon = MakeIcon(Color.FromArgb(0xF8, 0xC8, 0xDC)), Text = "電腦教室廣播（學生端）", ContextMenuStrip = menu, Visible = true };
+        _icon = new NotifyIcon { Icon = MakeIcon(Color.FromArgb(0xF8, 0xC8, 0xDC)), Text = $"電腦教室廣播（學生端）{Version}", ContextMenuStrip = menu, Visible = true };
     }
 
     public void SetStatus(bool connected, AgentConfigData c)
     {
         _status.Text = $"{c.PcName}｜" + (connected ? "已連線到老師" : "尚未連線到老師");
         _icon.Icon = MakeIcon(connected ? Color.FromArgb(0xBD, 0xE7, 0xD6) : Color.FromArgb(0xE6, 0xE6, 0xE6));
-        _icon.Text = connected ? $"電腦教室廣播：已連線（{c.PcName}）" : "電腦教室廣播：未連線";
+        _icon.Text = connected ? $"電腦教室廣播 {Version}：已連線（{c.PcName}）" : $"電腦教室廣播 {Version}：未連線";
     }
 
     static Icon MakeIcon(Color fill)

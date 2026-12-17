@@ -31,7 +31,21 @@ public sealed class TeacherSettings
     public List<string> SavedUrls { get; set; } = [];
     public List<string> SavedPrograms { get; set; } = [];
     public List<string> BlockedApps { get; set; } = [];
+    /// <summary>已經自動加入過的預設黑名單程式（每個只加一次，老師刪掉後不再加回）。</summary>
+    public List<string> AddedDefaults { get; set; } = [];
+    /// <summary>1.1.2～1.2.1 版的紀錄方式，只用來轉換舊設定。</summary>
+    public bool TaskmgrAdded { get; set; }
+
+    /// <summary>預設禁止的程式：學生可能用來關閉或移除學生端的工具。</summary>
+    static readonly string[] DefaultBlockedApps =
+    [
+        "Taskmgr.exe", "SystemSettings.exe", "control.exe",          // 工作管理員、設定、控制台
+        "Uninstall.exe", "cb-uninstall-*.exe",                       // 學生端的移除程式（執行時會複製成後者）
+        "cmd.exe", "powershell.exe", "powershell_ise.exe", "pwsh.exe", "WindowsTerminal.exe", // 命令列
+        "mmc.exe", "msconfig.exe", "regedit.exe",                    // 服務、系統設定、登錄編輯程式
+    ];
     public List<string> AllowHosts { get; set; } = [];
+    public List<string> BlockedHosts { get; set; } = [];
     public string MarqueeColor { get; set; } = "#E0457B";
     public double MarqueeSize { get; set; } = 72;
     public int MarqueeRepeat { get; set; } = 3;
@@ -41,7 +55,18 @@ public sealed class TeacherSettings
 
     public static string Dir => DataDir.Override ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ClassroomBroadcast");
     public static string FilePath => Path.Combine(Dir, "teacher.json");
-    public static TeacherSettings Load() => JsonFile.Load<TeacherSettings>(FilePath);
+    public static TeacherSettings Load()
+    {
+        var s = JsonFile.Load<TeacherSettings>(FilePath);
+        if (s.TaskmgrAdded && s.AddedDefaults.Count == 0) s.AddedDefaults.Add("Taskmgr.exe");
+        foreach (var app in DefaultBlockedApps.Except(s.AddedDefaults).ToList())
+        {
+            var name = Path.GetFileNameWithoutExtension(app);
+            if (!s.BlockedApps.Any(a => Path.GetFileNameWithoutExtension(a).Equals(name, StringComparison.OrdinalIgnoreCase))) s.BlockedApps.Add(app);
+            s.AddedDefaults.Add(app);
+        }
+        return s;
+    }
     public void Save() => JsonFile.Save(FilePath, this);
 }
 
@@ -68,6 +93,8 @@ public sealed class StudentSession : INotifyPropertyChanged
     public string Machine { get; init; } = "";
     public string Ip { get => _ip; set => Set(ref _ip, value); } string _ip = "";
     public string Mac { get => _mac; set => Set(ref _mac, value); } string _mac = "";
+    /// <summary>學生端程式版本（1.2.1 以前的學生端一律回報 1.0）。</summary>
+    public string Version { get => _ver; set => Set(ref _ver, value); } string _ver = "";
     /// <summary>最近一次在這台電腦交作業的學生（交作業時輸入）。</summary>
     public string? Seat { get => _seat; set => Set(ref _seat, value); } string? _seat;
     public string? Name { get => _name; set => Set(ref _name, value); } string? _name;
@@ -89,7 +116,7 @@ public sealed class StudentSession : INotifyPropertyChanged
     public string StudentLabel => Seat != null ? $"{Seat} 號 {Name}" : "";
     public string Title => Seat != null ? $"{DisplayPc}（{Seat} {Name}）" : DisplayPc;
     public string Badges => (Online ? "" : "離線 ") + (Online && !LoggedOnUser ? "未登入桌面 " : "") + (Locked ? "🔒" : "") + (Submitted ? "✔" : "");
-    public string Tip => $"電腦：{DisplayPc}{(DisplayPc != Machine ? $"（{Machine}）" : "")}\nIP：{Ip}\n{(Foreground is { Length: > 0 } f ? "目前視窗：" + f + "\n" : "")}{Note}";
+    public string Tip => $"電腦：{DisplayPc}{(DisplayPc != Machine ? $"（{Machine}）" : "")}\nIP：{Ip}\n{(Online ? $"學生端版本：{(Version == "1.0" ? "1.2.1 或更舊" : Version)}{(Version != AppVersion.Text ? "（和教師端不同，請更新）" : "")}\n" : "")}{(Foreground is { Length: > 0 } f ? "目前視窗：" + f + "\n" : "")}{Note}";
 
     public Brush StateBrush => Brush(!Online ? "Gray" : Locked ? "Pink" : Submitted ? "Lavender" : "Mint");
     static Brush Brush(string key) => (Brush)System.Windows.Application.Current.Resources[key];

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上傳作業</title>
+<style>
+  body { margin: 0; padding: 20px; background: #FFF9F5; color: #4A4A4A; font: 18px/1.5 -apple-system, "PingFang TC", "Microsoft JhengHei UI", sans-serif; }
+  main { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 8px 0; }
+  .title { overflow-wrap: anywhere; }
+  label { display: block; margin-top: 14px; }
+  input[type=text] { width: 100%; box-sizing: border-box; padding: 12px; font-size: 18px; border: 2px solid #DDD; border-radius: 12px; background: #FFF; }
+  .drop { margin-top: 18px; padding: 24px; text-align: center; background: #E0D4F2; border-radius: 16px; font-weight: bold; font-size: 20px; }
+  .drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  button { width: 100%; margin-top: 16px; padding: 16px; font-size: 20px; font-weight: bold; color: #4A4A4A; background: #BDE7D6; border: 0; border-radius: 16px; }
+  button:disabled { opacity: .5; }
+  progress { width: 100%; height: 14px; margin-top: 14px; }
+  #status { white-space: pre-line; overflow-wrap: anywhere; margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>📤 老師正在收作業</h1>
+  <div class="title">作業：{{TITLE}}</div>
+  <label>座號<input type="text" id="seat" maxlength="10" autocomplete="off"></label>
+  <label>姓名<input type="text" id="name" maxlength="20" autocomplete="off"></label>
+  <label class="drop">📂 按這裡選擇照片或檔案<input type="file" id="files" multiple></label>
+  <button id="send" disabled>上傳</button>
+  <progress id="bar" max="100" value="0" hidden></progress>
+  <div id="status" role="status"></div>
+</main>
+<script>
+  const max = {{MAX}}, [, , id, token] = location.pathname.split('/');
+  const $ = x => document.getElementById(x), store = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+  $('seat').value = store('seat'); $('name').value = store('name');
+
+  $('files').onchange = () => {
+    const f = [...$('files').files];
+    $('send').disabled = !f.length;
+    $('status').textContent = f.length ? `已選擇 ${f.length} 個檔案：\n` + f.map(x => x.name).join('\n') : '';
+  };
+
+  function upload(file, seat, student) {
+    return new Promise(done => {
+      const x = new XMLHttpRequest();
+      x.open('POST', '/upload?' + new URLSearchParams({ a: id, t: token, name: file.name, seat, student }));
+      x.setRequestHeader('Content-Type', 'application/octet-stream');
+      x.upload.onprogress = e => { if (e.lengthComputable) $('bar').value = e.loaded * 100 / e.total; };
+      x.onload = () => done(x.status === 200 ? null : x.responseText || '上傳失敗');
+      x.onerror = () => done('連不到老師的電腦，請確認 iPad 和教師電腦在同一個網段');
+      x.send(file);
+    });
+  }
+
+  $('send').onclick = async () => {
+    const seat = $('seat').value.trim(), student = $('name').value.trim();
+    if (!seat || !student) { $('status').textContent = '❗ 請先輸入座號和姓名'; return; }
+    try { localStorage.setItem('seat', seat); localStorage.setItem('name', student); } catch { }
+    const lines = [], controls = document.querySelectorAll('input, button'), files = [...$('files').files];
+    controls.forEach(c => c.disabled = true);
+    $('bar').hidden = false;
+    for (const f of files) {
+      $('bar').value = 0;
+      $('status').textContent = [...lines, `上傳中：${f.name}`].join('\n');
+      const err = f.size > max ? `檔案超過 ${max / 1024 / 1024} MB` : await upload(f, seat, student);
+      lines.push(err ? `❌ ${f.name}：${err}` : `✅ ${f.name} 已繳交`);
+    }
+    $('bar').hidden = true;
+    $('status').textContent = lines.join('\n');
+    controls.forEach(c => c.disabled = false);
+    $('files').value = ''; $('send').disabled = true;
+  };
+</script>
+</body>
+</html>

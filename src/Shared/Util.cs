@@ -80,6 +80,24 @@ public static class SafeName
     public static bool IsWebUrl(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
 
+    /// <summary>
+    /// 把網址或網域整理成純網域（去掉 http://、www.、*.、路徑與埠），中文網域轉成 ASCII；不是合法網域時回傳 null。
+    /// 結果只含英數、連字號與點，可安全放進系統指令。
+    /// </summary>
+    public static string? Domain(string? text)
+    {
+        var s = (text ?? "").Trim();
+        int i = s.IndexOf("://", StringComparison.Ordinal);
+        if (i >= 0) s = s[(i + 3)..];
+        s = s.Split('/', '?', '#', ':')[0].Trim('.');
+        if (s.StartsWith("*.")) s = s[2..];
+        try { s = new System.Globalization.IdnMapping().GetAscii(s).ToLowerInvariant(); }
+        catch (ArgumentException) { return null; }
+        if (s.StartsWith("www.")) s = s[4..];
+        if (s.Length > 253 || System.Net.IPAddress.TryParse(s, out _)) return null;
+        return System.Text.RegularExpressions.Regex.IsMatch(s, @"\A([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]*[a-z][a-z0-9-]*\z") ? s : null;
+    }
+
     static readonly string[] Executable = [".exe", ".bat", ".cmd", ".com", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp", ".scr", ".pif", ".lnk", ".reg", ".hta", ".cpl", ".jar"];
     public static bool IsExecutable(string fileName) => Executable.Contains(Path.GetExtension(fileName).ToLowerInvariant());
 }
@@ -96,6 +114,12 @@ public static class Machine
             }
         return "";
     }
+}
+
+/// <summary>程式版本（教師端與學生端共用 Directory.Build.props 的同一個版本號）。</summary>
+public static class AppVersion
+{
+    public static readonly string Text = typeof(AppVersion).Assembly.GetName().Version!.ToString(3);
 }
 
 /// <summary>測試或可攜式使用時，可用環境變數 ClassroomBroadcast_DataDir 指定資料夾。</summary>

@@ -41,6 +41,7 @@ sealed class StudentWorker : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         Log.Info($"學生端服務啟動（教室 {_cfg.RoomCode}）");
+        if (!_opt.ConsoleMode) SyncInstalledVersion();
         _restrict.RestoreAll(); // 上次異常結束時留下的限制，一律先解除
         _ = _agent.Run(ct);
         _ = _launcher.Run(ct);
@@ -55,6 +56,17 @@ sealed class StudentWorker : BackgroundService
         }
         _restrict.RestoreAll();
         _launcher.StopChild();
+    }
+
+    /// <summary>由教師端更新後，讓 Windows「已安裝的應用程式」顯示的版本跟著更新。</summary>
+    static void SyncInstalledVersion()
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ClassroomBroadcastStudent", true);
+            k?.SetValue("DisplayVersion", AppVersion.Text);
+        }
+        catch (Exception ex) { Log.Error("更新已安裝版本失敗", ex); }
     }
 
     async Task ConnectAndRun(CancellationToken ct)
@@ -85,7 +97,7 @@ sealed class StudentWorker : BackgroundService
         conn.Start();
 
         var nonce = Auth.NewNonce();
-        conn.Send(Msg.Create(T.Hello, new HelloData(Environment.MachineName, Machine.Mac(), "1.0", nonce, NullIfEmpty(_cfg.PcName))));
+        conn.Send(Msg.Create(T.Hello, new HelloData(Environment.MachineName, Machine.Mac(), AppVersion.Text, nonce, NullIfEmpty(_cfg.PcName))));
         var ch = await ReadMsg(conn, ct);
         if (ch?.Type != T.Challenge) throw new InvalidDataException("教師端沒有回應驗證");
         var chd = ch.Get<ChallengeData>();
@@ -131,10 +143,11 @@ sealed class StudentWorker : BackgroundService
             {
                 _disconnectedAt = DateTime.UtcNow;
                 // 斷線：停止廣播與監看（鎖定維持到逾時）
-                foreach (var t in new[] { T.BroadcastStart, T.MonitorStart, T.DemoStart, T.Homework, T.Timer }) _sticky.Remove(t);
+                foreach (var t in new[] { T.BroadcastStart, T.MonitorStart, T.DemoStart, T.ControlStart, T.Homework, T.Timer }) _sticky.Remove(t);
                 _agent.Send(Msg.Create(T.BroadcastStop));
                 _agent.Send(Msg.Create(T.MonitorStop));
                 _agent.Send(Msg.Create(T.DemoStop));
+                _agent.Send(Msg.Create(T.ControlStop));
                 _agent.Send(Msg.Create(T.HomeworkStop));
             }
             else _restrictionsLifted = false;
@@ -197,9 +210,12 @@ sealed class StudentWorker : BackgroundService
             case T.NetRestrict:
                 Reply(m.Type, () => _restrict.SetNetwork(m.Get<NetRestrictData>(), _teacherHost));
                 return;
+            case T.SiteBlock:
+                Reply(m.Type, () => _restrict.SetSites(m.Get<SiteBlockData>().Hosts));
+                return;
             case T.AppBlock:
                 Reply(m.Type, () => _restrict.SetBlockedApps(m.Get<AppBlockData>().Blocked));
-                return;
+                break; // 學生端程式也要知道：控制台視窗屬於檔案總管，要由它來關
             case T.UsbBlock:
                 Reply(m.Type, () => _restrict.SetUsb(m.Get<UsbBlockData>().Blocked));
                 return;
@@ -228,12 +244,13 @@ sealed class StudentWorker : BackgroundService
         {
             switch (m.Type)
             {
-                case T.Lock: case T.BroadcastStart: case T.MonitorStart: case T.DemoStart: case T.Homework: case T.Timer:
+                case T.Lock: case T.BroadcastStart: case T.MonitorStart: case T.DemoStart: case T.ControlStart: case T.Homework: case T.Timer: case T.AppBlock:
                     _sticky[m.Type] = m; break;
                 case T.Unlock: _sticky.Remove(T.Lock); break;
                 case T.BroadcastStop: _sticky.Remove(T.BroadcastStart); break;
                 case T.MonitorStop: _sticky.Remove(T.MonitorStart); break;
                 case T.DemoStop: _sticky.Remove(T.DemoStart); break;
+                case T.ControlStop: _sticky.Remove(T.ControlStart); break;
                 case T.HomeworkStop: _sticky.Remove(T.Homework); break;
                 case T.TimerStop: _sticky.Remove(T.Timer); break;
             }
@@ -306,8 +323,9 @@ sealed class StudentWorker : BackgroundService
                 if (_teacher == null && !_restrictionsLifted && (DateTime.UtcNow - _disconnectedAt).TotalSeconds > _cfg.UnlockAfterDisconnectSeconds)
                 {
                     _restrictionsLifted = true;
-                    lock (_gate) _sticky.Remove(T.Lock);
+                    lock (_gate) { _sticky.Remove(T.Lock); _sticky.Remove(T.AppBlock); }
                     _agent.Send(Msg.Create(T.Unlock));
+                    _agent.Send(Msg.Create(T.AppBlock, new AppBlockData([])));
                     _restrict.RestoreAll();
                     Log.Info("教師機斷線逾時，已自動解除鎖定與限制");
                 }

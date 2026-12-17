@@ -30,6 +30,21 @@ public class SafeNameTests
     [InlineData("cmd.exe", false)]
     public void IsWebUrl_OnlyHttp(string url, bool ok) => Assert.Equal(ok, SafeName.IsWebUrl(url));
 
+    [Theory]
+    [InlineData("youtube.com", "youtube.com")]
+    [InlineData(" https://www.YouTube.com/watch?v=1 ", "youtube.com")]
+    [InlineData("*.roblox.com", "roblox.com")]
+    [InlineData("http://game.example.com.tw:8080/a", "game.example.com.tw")]
+    [InlineData("bücher.example", "xn--bcher-kva.example")]
+    [InlineData("a.com'; calc; '", null)]
+    [InlineData("a.com' -x", null)]
+    [InlineData("a.com\nb.com", null)]
+    [InlineData("localhost", null)]
+    [InlineData("8.8.8.8", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Domain_CleansAndRejectsUnsafe(string? input, string? expected) => Assert.Equal(expected, SafeName.Domain(input));
+
     [Fact]
     public void IsExecutable()
     {

@@ -80,7 +80,7 @@ static class Installer
         if (Product.IsTeacher)
         {
             progress("設定防火牆…");
-            Firewall(TeacherRule, $"protocol=TCP localport=47800,47801 program=\"{exe}\"");
+            Firewall(TeacherRule, $"protocol=TCP localport=47800,47801,47803 program=\"{exe}\"");
             progress("建立捷徑…");
             foreach (var d in ShortcutDirs())
             {

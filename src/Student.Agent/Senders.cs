@@ -52,7 +52,7 @@ sealed class ScreenshotSender(Action<Frame> send)
     }
 }
 
-/// <summary>學生示範：把自己的畫面編碼成 H.264 送給教師，由教師轉播給全班。</summary>
+/// <summary>學生示範／遠端操作：把自己的畫面編碼成 H.264 送給教師（示範時由教師轉播給全班）。</summary>
 sealed class DemoSender(Action<Frame> send)
 {
     CancellationTokenSource? _cts;

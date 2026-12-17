@@ -27,6 +27,7 @@ public sealed class Classroom
     LockData? _lockData;
     MonitorStartData? _monitorWall;
     string? _focusMachine;
+    string? _controlMachine;
     NetRestrictData _net = new(false, []);
     bool _usb;
 
@@ -35,9 +36,11 @@ public sealed class Classroom
     public bool NetRestricted => _net.Enabled;
     public bool UsbBlocked => _usb;
     public bool AppsBlocked { get; private set; }
+    public bool SitesBlocked { get; private set; }
 
     public event Action<StudentSession, byte[]>? Screenshot;
     public event Action<byte[]>? DemoFrame;
+    public event Action<byte[]>? ControlFrame;
     public event Action? StateChanged;
     public event Action<string>? Status;
 
@@ -52,6 +55,7 @@ public sealed class Classroom
         Server.Disconnected += (m, c) => _ui.InvokeAsync(() => OnDisconnected(m, c));
         Server.FrameReceived += OnFrame;
         Http.PrepareUpload = PrepareUpload;
+        Http.FindHomework = (t, id) => Homework is { } hw && hw.Id == id && (t == IpadToken || Students.ToArray().Any(x => x.UploadToken == t)) ? hw : null;
         Http.UploadCompleted = (t, a, seat, student, name) => _ui.InvokeAsync(() => OnUploaded(t, a, seat, student, name));
         LoadSeats();
     }
@@ -124,7 +128,7 @@ public sealed class Classroom
         var old = s.Conn;
         s.Conn = conn;
         old?.Close();
-        s.Ip = ip; s.Mac = h.Mac; s.Online = true; s.LastSeen = DateTime.UtcNow;
+        s.Ip = ip; s.Mac = h.Mac; s.Version = h.Version; s.Online = true; s.LastSeen = DateTime.UtcNow;
         if (s.PcName != h.PcName) { s.PcName = h.PcName; SaveSeats(); }
         s.NeedKey = true;
         conn.MediaDropped += () => s.NeedKey = true;
@@ -140,6 +144,7 @@ public sealed class Classroom
         }
         if (_monitorWall != null) conn.Send(Msg.Create(T.MonitorStart, s.Machine == _focusMachine ? FocusMonitor : _monitorWall));
         if (_net.Enabled) conn.Send(Msg.Create(T.NetRestrict, _net));
+        conn.Send(Msg.Create(T.SiteBlock, SiteBlock)); // 未啟用時送空清單，讓學生端清掉上次留下的封鎖
         if (AppsBlocked) conn.Send(Msg.Create(T.AppBlock, new AppBlockData(Settings.BlockedApps)));
         if (_usb) conn.Send(Msg.Create(T.UsbBlock, new UsbBlockData(true)));
         RefreshSubmitted();
@@ -152,6 +157,7 @@ public sealed class Classroom
         if (s == null || s.Conn != conn) return;
         s.Conn = null; s.Online = false; s.LoggedOnUser = false; s.Viewing = false;
         if (machine == _demoMachine) StopBroadcast();
+        if (machine == _controlMachine) _controlMachine = null;
         StateChanged?.Invoke();
     }
 
@@ -160,6 +166,7 @@ public sealed class Classroom
         switch (f.Kind)
         {
             case FrameKind.DemoVideo:
+                if (machine == _controlMachine) ControlFrame?.Invoke(f.Payload);
                 if (machine != _demoMachine) return;
                 if (Broadcaster.Distribute(Viewers(), f.Payload)) RequestDemoKey();
                 DemoFrame?.Invoke(f.Payload);
@@ -281,19 +288,19 @@ public sealed class Classroom
         StateChanged?.Invoke();
     }
 
-    public void StartDemo(StudentSession student)
+    public void StartDemo(StudentSession student, BroadcastMode mode)
     {
         StopBroadcast();
         _demoMachine = student.Machine;
         _broadcastTargets = null;
-        _broadcast = new BroadcastStartData(BroadcastMode.Window, 0, 0, 10, false, $"同學示範：{student.Title}");
+        _broadcast = new BroadcastStartData(mode, 0, 0, 10, false, $"同學示範：{student.Title}");
         foreach (var s in Students.Where(s => s.Online && s.Machine != student.Machine))
         {
             s.Viewing = true; s.NeedKey = true;
             s.Send(Msg.Create(T.BroadcastStart, _broadcast));
         }
         student.Send(Msg.Create(T.DemoStart));
-        ClassLog.Add($"學生示範：{student.Title}");
+        ClassLog.Add($"學生示範（{(mode == BroadcastMode.FullScreen ? "全螢幕" : "視窗")}）：{student.Title}");
         StateChanged?.Invoke();
     }
 
@@ -347,6 +354,34 @@ public sealed class Classroom
         _focusMachine = s?.Machine;
         if (prev != null && prev != s) prev.Send(_monitorWall != null ? Msg.Create(T.MonitorStart, _monitorWall) : Msg.Create(T.MonitorStop));
         s?.Send(Msg.Create(T.MonitorStart, FocusMonitor));
+    }
+
+    // ===== 遠端操作 =====
+    public bool IsControlling(StudentSession s) => _controlMachine == s.Machine;
+
+    /// <summary>開始操作某台電腦；無法操作時回傳原因。</summary>
+    public string? StartControl(StudentSession s)
+    {
+        if (!s.Online) return "這台電腦目前離線。";
+        if (!s.LoggedOnUser) return "這台電腦還沒有人登入 Windows，無法操作。";
+        if (s.Locked) return "這台電腦目前鎖定中，請先解鎖再操作。";
+        if (s.Viewing && _broadcast?.Mode == BroadcastMode.FullScreen) return "這台電腦正在接收全螢幕廣播，請先停止廣播再操作。";
+        StopControl();
+        _controlMachine = s.Machine;
+        StateChanged?.Invoke();
+        s.Send(Msg.Create(T.ControlStart));
+        ClassLog.Add($"開始遠端操作：{s.Title}");
+        return null;
+    }
+
+    public void StopControl()
+    {
+        if (_controlMachine == null) return;
+        var s = Students.Find(_controlMachine);
+        _controlMachine = null;
+        s?.Send(Msg.Create(T.ControlStop));
+        ClassLog.Add($"結束遠端操作：{s?.Title}");
+        StateChanged?.Invoke();
     }
 
     // ===== 派送 =====
@@ -404,11 +439,18 @@ public sealed class Classroom
     /// <summary>這次收作業已交的電腦 → 檔名清單。</summary>
     readonly Dictionary<string, List<string>> _submitted = [];
     public int SubmittedCount => _submitted.Count;
+    /// <summary>教師端顯示的 iPad QR Code 用；不屬於任何一台學生電腦。</summary>
+    public string IpadToken { get; private set; } = "";
+    readonly HashSet<string> _ipadSubmitted = [];
+    /// <summary>掃教師端 QR Code 交作業的人數（依座號姓名）。</summary>
+    public int IpadSubmittedCount => _ipadSubmitted.Count;
 
     public void StartHomework(string title)
     {
         Homework = new HomeworkData(Guid.NewGuid().ToString("N")[..10], title, HttpHost.MaxSendBytes);
+        IpadToken = Auth.NewToken();
         _submitted.Clear();
+        _ipadSubmitted.Clear();
         SendTo(Students.Where(s => s.Online), Msg.Create(T.Homework, Homework));
         ClassLog.Add($"開始收作業：{title}");
         RefreshSubmitted();
@@ -417,7 +459,7 @@ public sealed class Classroom
     public void StopHomework()
     {
         if (Homework == null) return;
-        ClassLog.Add($"停止收作業：{Homework.Title}（{_submitted.Count} 台已交）");
+        ClassLog.Add($"停止收作業：{Homework.Title}（{_submitted.Count} 台已交{(_ipadSubmitted.Count > 0 ? $"，另有 iPad {_ipadSubmitted.Count} 人" : "")}）");
         Homework = null;
         SendTo(Students.Where(s => s.Online), Msg.Create(T.HomeworkStop));
         RefreshSubmitted();
@@ -431,10 +473,9 @@ public sealed class Classroom
         StateChanged?.Invoke();
     }
 
-    (string?, string?) PrepareUpload(string token, string homeworkId, string seat, string student, string name, long length)
+    (string?, string?) PrepareUpload(string token, string homeworkId, string seat, string student, string name, long length, bool ipad)
     {
-        var s = Students.ToArray().FirstOrDefault(x => x.UploadToken == token);
-        if (s == null) return (null, "身分驗證失敗，請重新連線");
+        if (token != IpadToken && !Students.ToArray().Any(x => x.UploadToken == token)) return (null, "身分驗證失敗，請重新連線");
         var hw = Homework;
         if (hw == null || hw.Id != homeworkId) return (null, "老師已停止收作業");
         seat = seat.Trim(); student = student.Trim();
@@ -444,7 +485,14 @@ public sealed class Classroom
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"{SafeName.File(seat)}_{SafeName.File(student, "")}_{SafeName.File(name)}");
         if (!SafeName.IsUnder(folder, path)) return (null, "檔名不正確");
-        if (File.Exists(path))
+        if (ipad)
+        {
+            // iPad 拍的照片常常都叫 image.jpg，同名時加上編號，不當成重交
+            var first = path;
+            for (int i = 2; File.Exists(path) || File.Exists(path + ".uploading"); i++)
+                path = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(first)} ({i}){Path.GetExtension(first)}");
+        }
+        else if (File.Exists(path))
         {
             // 同一位學生重交同名檔案：舊檔移到「_舊版」
             var old = Path.Combine(folder, "_舊版");
@@ -456,8 +504,16 @@ public sealed class Classroom
 
     void OnUploaded(string token, string homeworkId, string seat, string student, string savedName)
     {
+        if (Homework?.Id != homeworkId) return;
+        if (token == IpadToken)
+        {
+            _ipadSubmitted.Add($"{seat.Trim()} {student.Trim()}");
+            ClassLog.Add($"iPad {seat.Trim()} {student.Trim()} 繳交作業「{Homework.Title}」：{savedName}");
+            StateChanged?.Invoke();
+            return;
+        }
         var s = Students.FirstOrDefault(x => x.UploadToken == token);
-        if (s == null || Homework?.Id != homeworkId) return;
+        if (s == null) return;
         if (!_submitted.TryGetValue(s.Machine, out var list)) _submitted[s.Machine] = list = [];
         if (!list.Contains(savedName)) list.Add(savedName);
         s.Seat = seat.Trim(); s.Name = student.Trim();
@@ -522,6 +578,16 @@ public sealed class Classroom
         _net = new NetRestrictData(on, Settings.AllowHosts);
         SendTo(Students.Where(s => s.Online), Msg.Create(T.NetRestrict, _net));
         ClassLog.Add(on ? $"限制上網（白名單：{string.Join("、", Settings.AllowHosts)}）" : "解除上網限制");
+        StateChanged?.Invoke();
+    }
+
+    SiteBlockData SiteBlock => new(SitesBlocked ? Settings.BlockedHosts : []);
+
+    public void SetSiteBlock(bool on)
+    {
+        SitesBlocked = on;
+        SendTo(Students.Where(s => s.Online), Msg.Create(T.SiteBlock, SiteBlock));
+        ClassLog.Add(on ? $"禁止網站：{string.Join("、", Settings.BlockedHosts)}" : "解除網站封鎖");
         StateChanged?.Invoke();
     }
 

@@ -6,13 +6,13 @@ using Microsoft.Win32;
 
 namespace ClassroomBroadcast.Service;
 
-/// <summary>需要系統權限的限制功能：網路限制（Windows 防火牆）、程式黑名單、USB 隨身碟、電源。</summary>
+/// <summary>需要系統權限的限制功能：網路限制（Windows 防火牆）、網站黑名單（DNS 規則）、程式黑名單、USB 隨身碟、電源。</summary>
 sealed class Restrictions
 {
     const string RulePrefix = "ClassroomBroadcast-";
     static string StatePath => Path.Combine(StudentConfig.Dir, "restrictions.json");
 
-    sealed class State { public bool Network { get; set; } public List<string> Rules { get; set; } = []; public bool Usb { get; set; } }
+    sealed class State { public bool Network { get; set; } public List<string> Rules { get; set; } = []; public bool Usb { get; set; } public bool Sites { get; set; } }
 
     State _state = JsonFile.Load<State>(StatePath);
     HashSet<string> _blocked = new(StringComparer.OrdinalIgnoreCase);
@@ -66,9 +66,44 @@ sealed class Restrictions
         p.WaitForExit(15000);
     }
 
+    // ===== 網站黑名單 =====
+    const string SiteRule = "ClassroomBroadcast";
+
+    /// <summary>
+    /// 以 Windows 的 DNS 名稱解析原則（NRPT）把禁止的網域（含所有子網域）指到不存在的 DNS 伺服器，讓網站無法解析。
+    /// 不用防火牆擋 IP，因為大型網站共用位址，擋 YouTube 會連 Google 一起擋掉。空清單表示解除。
+    /// </summary>
+    public void SetSites(List<string> hosts)
+    {
+        var domains = hosts.Select(SafeName.Domain).OfType<string>().Distinct().ToList();
+        if (domains.Count == 0 && !_state.Sites) return;
+        var script = $"$ErrorActionPreference='Stop'; Get-DnsClientNrptRule | Where-Object Comment -eq '{SiteRule}' | Remove-DnsClientNrptRule -Force; ";
+        if (domains.Count > 0)
+        {
+            _state.Sites = true; Save(); // 先記錄再套用，中途異常結束時下次啟動才會解除
+            script += $"Add-DnsClientNrptRule -Namespace {string.Join(",", domains.Select(d => $"'{d}','.{d}'"))} -NameServers '127.0.0.1' -Comment '{SiteRule}'; ";
+        }
+        PowerShell(script + "Clear-DnsClientCache");
+        _state.Sites = domains.Count > 0; Save();
+        Log.Info(domains.Count > 0 ? "已封鎖網站：" + string.Join("、", domains) : "已解除網站封鎖");
+    }
+
+    static void PowerShell(string script)
+    {
+        var exe = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+        var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes("$ProgressPreference='SilentlyContinue'; " + script));
+        using var p = Process.Start(new ProcessStartInfo(exe, "-NoProfile -NonInteractive -EncodedCommand " + encoded) { CreateNoWindow = true, UseShellExecute = false })!;
+        if (!p.WaitForExit(30000)) { p.Kill(); throw new TimeoutException("設定網站封鎖逾時"); }
+        if (p.ExitCode != 0) throw new InvalidOperationException($"設定網站封鎖失敗（代碼 {p.ExitCode}）");
+    }
+
     // ===== 程式黑名單 =====
     public void SetBlockedApps(List<string> names) =>
         _blocked = new HashSet<string>(names.Select(n => Path.GetFileNameWithoutExtension(n.Trim())).Where(n => n.Length > 0), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>名稱結尾的 * 代表任意文字。</summary>
+    bool IsBlocked(string process) => _blocked.Contains(process) ||
+        _blocked.Any(b => b.Length > 1 && b.EndsWith('*') && process.StartsWith(b[..^1], StringComparison.OrdinalIgnoreCase));
 
     public void EnforceApps()
     {
@@ -77,7 +112,7 @@ sealed class Restrictions
         {
             try
             {
-                if (p.SessionId != 0 && _blocked.Contains(p.ProcessName))
+                if (p.SessionId != 0 && IsBlocked(p.ProcessName))
                 {
                     p.Kill(true);
                     Log.Info("已關閉禁止的程式 " + p.ProcessName);
@@ -105,6 +140,7 @@ sealed class Restrictions
     public void RestoreAll()
     {
         try { RestoreNetwork(); } catch (Exception ex) { Log.Error("解除網路限制失敗", ex); }
+        try { SetSites([]); } catch (Exception ex) { Log.Error("解除網站封鎖失敗", ex); }
         _blocked.Clear();
         if (_state.Usb) try { SetUsb(false); } catch (Exception ex) { Log.Error("解除 USB 限制失敗", ex); }
     }

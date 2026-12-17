@@ -20,8 +20,8 @@
         <Border DockPanel.Dock="Top" Background="{StaticResource Apricot}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="8,6">
             <WrapPanel>
                 <Button Style="{StaticResource Tool}" Background="{StaticResource Blue}" Content="📺 廣播 ▾" Click="Broadcast_Click"/>
-                <Button Style="{StaticResource Tool}" Background="{StaticResource Pink}" Content="🔒 鎖定" Click="Lock_Click"/>
-                <Button Style="{StaticResource Tool}" Background="{StaticResource Pink}" Content="🔓 解鎖" Click="Unlock_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Pink}" Content="🔒 鎖定" ToolTip="快捷鍵 Ctrl+Alt+L" Click="Lock_Click"/>
+                <Button Style="{StaticResource Tool}" Background="{StaticResource Pink}" Content="🔓 解鎖" ToolTip="快捷鍵 Ctrl+Alt+U" Click="Unlock_Click"/>
                 <Button Style="{StaticResource Tool}" Background="{StaticResource Mint}" x:Name="MonitorButton" Content="👀 監看 ▾" Click="Monitor_Click"/>
                 <Button Style="{StaticResource Tool}" Background="{StaticResource Peach}" Content="📁 派送檔案" Click="SendFile_Click"/>
                 <Button Style="{StaticResource Tool}" Background="{StaticResource Peach}" Content="🌐 派送網址 ▾" Click="SendUrl_Click"/>
